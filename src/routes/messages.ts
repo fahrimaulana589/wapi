@@ -15,7 +15,7 @@ router.get(
 router.post(
 	"/send",
 	body("jid").isString().notEmpty(),
-	body("type").isString().isIn(["group", "number"]).optional(),
+	body("type").isString().isIn(["group", "number","broadcast"]).optional(),
 	body("message").isObject().notEmpty(),
 	body("options").isObject().optional(),
 	requestValidator,
@@ -39,8 +39,9 @@ router.post(
 router.delete(
 	"/delete",
 	body("jid").isString().notEmpty(),
-	body("type").isString().isIn(["group", "number"]).optional(),
+	body("type").isString().isIn(["group", "number","broadcast"]).optional(),
 	body("message").isObject().notEmpty(),
+	body("options").isObject().optional(),
 	requestValidator,
 	sessionValidator,
 	message.deleteMessage,

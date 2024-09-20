@@ -282,12 +282,21 @@ class WhatsappService {
 		return WhatsappService.sessions.has(sessionId);
 	}
 
-	static async validJid(session: Session, jid: string, type: "group" | "number" = "number") {
+	static async validJid(session: Session, jid: string, type: "group" | "number" | "broadcast" = "number") {
 		try {
 			if (type === "number") {
 				const [result] = await session.onWhatsApp(jid);
 				if(result?.exists) {
 					return result.jid;
+				} else {
+					return null;
+				}
+			}
+
+			if (type === "broadcast") {
+				const result = jid == "status@broadcast";
+				if(result) {
+					return jid;
 				} else {
 					return null;
 				}
@@ -304,8 +313,14 @@ class WhatsappService {
 		}
 	}
 
-	static async jidExists(session: Session, jid: string, type: "group" | "number" = "number") {
-		const validJid = await this.validJid(session, jid, type);
+	static async jidExists(session: Session, jid: string, type: "group" | "number" | "broadcast" = "number") {
+		let validJid: string = "false";
+		if(type == "broadcast"){
+			validJid = (jid == "status@broadcast")+"";
+		}else {
+			validJid = await this.validJid(session, jid, type);
+		}
+
 		return !!validJid;
 	}
 }

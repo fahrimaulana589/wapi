@@ -142,13 +142,13 @@ export const deleteMessage: RequestHandler = async (req, res) => {
 		 * }
 		 * @returns {object} result
 		 */
-		const { jid, type = "number", message } = req.body;
+		const { jid, type = "number", message, options} = req.body;
 		const session = WhatsappService.getSession(sessionId)!;
 
 		const exists = await WhatsappService.jidExists(session, jid, type);
 		if (!exists) return res.status(400).json({ error: "JID does not exists" });
 
-		const result = await session.sendMessage(jid, { delete: message });
+		const result = await session.sendMessage(jid, { delete: message },options);
 
 		res.status(200).json(result);
 	} catch (e) {
