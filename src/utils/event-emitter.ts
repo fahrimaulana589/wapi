@@ -15,8 +15,24 @@ export function emitEvent(
 	status: "success" | "error" = "success",
 	message?: string,
 ) {
-	if (env.ENABLE_WEBHOOK) {
+	// Parsing ALLOW_EVENT dari .env dan ubah jadi array
+	const allowedEvents = process.env.ALLOW_EVENT ? process.env.ALLOW_EVENT.split(',') : [];
+
+// Fungsi untuk mengecek apakah event diizinkan
+	function isEventAllowed(event) {
+		// Jika ALLOW_EVENT kosong, izinkan semua event
+		if (allowedEvents.length === 0) {
+			return true;
+		}
+		// Jika ALLOW_EVENT ada isinya, cek apakah event ada dalam daftar
+		return allowedEvents.includes(event);
+	}
+
+// Cek apakah ENABLE_WEBHOOK diaktifkan dan event ada di ALLOW_EVENT atau semua diizinkan
+	if (process.env.ENABLE_WEBHOOK && isEventAllowed(event)) {
 		sendWebhook(event, sessionId, data, status, message);
+	} else {
+		console.log(`Event ${event} tidak diizinkan atau webhook tidak diaktifkan.`);
 	}
 
 	if (!socketServer) {
