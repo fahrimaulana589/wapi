@@ -7,14 +7,19 @@ import WhatsappService from "@/whatsapp/service";
 export const list: RequestHandler = async (req, res) => {
 	try {
 		const { sessionId } = req.params;
-		const { cursor = undefined, limit = 25, search } = req.query;
-		const contacts = await prisma.contact.findMany({
-			cursor: cursor ? { pkId: Number(cursor) } : undefined,
-			take: Number(limit),
-			skip: cursor ? 1 : 0,
+		const { cursor = undefined, limit = undefined, search = "" } = req.query;
+
+// Validasi cursor agar minimal 1 jika ada, atau set default cursor jika kosong
+		const currentCursor = cursor && Number(cursor) > 0 ? Number(cursor) : 1;
+
+// Hitung total data tanpa limitasi
+		const total = await prisma.contact.count({
 			where: {
 				id: { endsWith: "s.whatsapp.net" },
 				sessionId,
+				name: {
+					not: "", // Filter agar nama tidak boleh kosong
+				},
 				OR: [
 					{
 						name: {
@@ -35,13 +40,74 @@ export const list: RequestHandler = async (req, res) => {
 			},
 		});
 
+// Cek apakah `cursor` atau `limit` kosong, jika kosong ambil semua data
+		let contacts;
+		if (!cursor || !limit) {
+			// Jika cursor atau limit tidak ada, ambil semua data tanpa pagination
+			contacts = await prisma.contact.findMany({
+				where: {
+					id: { endsWith: "s.whatsapp.net" },
+					sessionId,
+					name: {
+						not: "", // Filter agar nama tidak boleh kosong
+					},
+					OR: [
+						{
+							name: {
+								contains: String(search),
+							},
+						},
+						{
+							verifiedName: {
+								contains: String(search),
+							},
+						},
+						{
+							notify: {
+								contains: String(search),
+							},
+						},
+					],
+				},
+			});
+		} else {
+			// Jika cursor dan limit ada, gunakan pagination
+			contacts = await prisma.contact.findMany({
+				take: Number(limit),
+				skip: (currentCursor - 1) * Number(limit),
+				where: {
+					id: { endsWith: "s.whatsapp.net" },
+					sessionId,
+					name: {
+						not: "", // Filter agar nama tidak boleh kosong
+					},
+					OR: [
+						{
+							name: {
+								contains: String(search),
+							},
+						},
+						{
+							verifiedName: {
+								contains: String(search),
+							},
+						},
+						{
+							notify: {
+								contains: String(search),
+							},
+						},
+					],
+				},
+			});
+		}
+
 		res.status(200).json({
 			data: contacts,
-			cursor:
-				contacts.length !== 0 && contacts.length === Number(limit)
-					? contacts[contacts.length - 1].pkId
-					: null,
+			cursor: currentCursor,
+			total: total, // Total keseluruhan data tanpa limit
 		});
+
 	} catch (e) {
 		const message = "An error occured during contact list";
 		logger.error(e, message);
