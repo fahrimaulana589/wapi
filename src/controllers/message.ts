@@ -1,23 +1,24 @@
-import type { proto, WAGenericMediaMessage, WAMessage } from "baileys";
-import { downloadMediaMessage } from "baileys";
-import { serializePrisma, delay as delayMs, logger, emitEvent } from "@/utils";
-import type { RequestHandler } from "express";
-import type { Message } from "@prisma/client";
-import { prisma } from "@/config/database";
+import type {proto, WAGenericMediaMessage, WAMessage} from "baileys";
+import {downloadMediaMessage} from "baileys";
+import {serializePrisma, delay as delayMs, logger, emitEvent} from "@/utils";
+import type {RequestHandler} from "express";
+import type {Message} from "@prisma/client";
+import {prisma} from "@/config/database";
 import WhatsappService from "@/whatsapp/service";
-import { updatePresence } from "./misc";
-import { WAPresence } from "@/types";
+import {updatePresence} from "./misc";
+import {WAPresence} from "@/types";
+import * as console from "console";
 
 export const list: RequestHandler = async (req, res) => {
 	try {
-		const { sessionId } = req.params;
-		const { cursor = undefined, limit = 25 } = req.query;
+		const {sessionId} = req.params;
+		const {cursor = undefined, limit = 25} = req.query;
 		const messages = (
 			await prisma.message.findMany({
-				cursor: cursor ? { pkId: Number(cursor) } : undefined,
+				cursor: cursor ? {pkId: Number(cursor)} : undefined,
 				take: Number(limit),
 				skip: cursor ? 1 : 0,
-				where: { sessionId },
+				where: {sessionId},
 			})
 		).map((m: Message) => serializePrisma(m));
 
@@ -31,22 +32,105 @@ export const list: RequestHandler = async (req, res) => {
 	} catch (e) {
 		const message = "An error occured during message list";
 		logger.error(e, message);
-		res.status(500).json({ error: message });
+		res.status(500).json({error: message});
 	}
 };
 
 export const send: RequestHandler = async (req, res) => {
 	try {
-		const { jid, type = "number", message, options } = req.body;
+		const {jid, type = "number", message, options} = req.body;
 		const sessionId = req.params.sessionId;
 		const session = WhatsappService.getSession(sessionId)!;
 
 		const validJid = await WhatsappService.validJid(session, jid, type);
-		if (!validJid) return res.status(400).json({ error: "JID does not exists" });
+		if (!validJid) return res.status(400).json({error: "JID does not exists"});
+
+		if (type === "broadcast") {
+			if (options.type == "all") {
+				console.log("all");
+				const contacts = await prisma.contact.findMany({
+					where: {
+						id: { endsWith: "s.whatsapp.net" },
+						sessionId: sessionId,
+						name: { not: { equals: null } }, // Pastikan nama tidak null
+						// Tambahan untuk memastikan nama tidak kosong
+						OR: [
+							{
+								name: { not: { equals: "" } }, // Nama tidak kosong
+							},
+							{
+								verifiedName: { not: { equals: "" } }, // Nama terverifikasi juga tidak kosong (jika diperlukan)
+							},
+						],
+					},
+				});
+				const contactIds = contacts.map(contact => contact.id);
+
+				// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!contactIds.includes(myJid)) {
+					contactIds.push(myJid);
+				}
+
+				options.statusJidList = contactIds;
+				console.log(options);
+			}
+			if (options.type == "include") {
+				console.log("include");
+
+				const contactIds = options.statusJidList;
+
+				// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!contactIds.includes(myJid)) {
+					contactIds.push(myJid);
+				}
+
+				options.statusJidList = contactIds;
+				console.log(options);
+			}
+			if (options.type == "exclude") {
+				console.log("exclude");
+
+				const contacts = await prisma.contact.findMany({
+					where: {
+						id: { endsWith: "s.whatsapp.net" },
+						sessionId: sessionId,
+						name: { not: { equals: null } }, // Pastikan nama tidak null
+						// Tambahan untuk memastikan nama tidak kosong
+						OR: [
+							{
+								name: { not: { equals: "" } }, // Nama tidak kosong
+							},
+							{
+								verifiedName: { not: { equals: "" } }, // Nama terverifikasi juga tidak kosong (jika diperlukan)
+							},
+						],
+					},
+				});
+
+				const excludecontactIds = options.statusJidList; // JID yang akan di-exclude
+				const contactIds = contacts.map(contact => contact.id);
+
+// Hapus JID yang ada di excludecontactIds dari contactIds
+				const filteredContactIds = contactIds.filter(id => !excludecontactIds.includes(id));
+
+// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!filteredContactIds.includes(myJid)) {
+					filteredContactIds.push(myJid);
+				}
+
+// Update options dengan contactIds yang sudah difilter
+				options.statusJidList = filteredContactIds;
+
+				console.log(options);
+			}
+		}
 
 		await updatePresence(session, WAPresence.Available, validJid);
 		const result = await session.sendMessage(validJid, message, options);
-		emitEvent("send.message", sessionId, { jid: validJid, result });
+		emitEvent("send.message", sessionId, {jid: validJid, result});
 		res.status(200).json(result);
 	} catch (e) {
 		const message = "An error occured during message send";
@@ -58,24 +142,24 @@ export const send: RequestHandler = async (req, res) => {
 			"error",
 			message + ": " + e.message,
 		);
-		res.status(500).json({ error: message });
+		res.status(500).json({error: message});
 	}
 };
 
 export const sendBulk: RequestHandler = async (req, res) => {
-	const { sessionId } = req.params;
+	const {sessionId} = req.params;
 	const session = WhatsappService.getSession(sessionId)!;
 	const results: { index: number; result: proto.WebMessageInfo | undefined }[] = [];
 	const errors: { index: number; error: string }[] = [];
 
 	for (const [
 		index,
-		{ jid, type = "number", delay = 1000, message, options },
+		{jid, type = "number", delay = 1000, message, options},
 	] of req.body.entries()) {
 		try {
 			const exists = await WhatsappService.jidExists(session, jid, type);
 			if (!exists) {
-				errors.push({ index, error: "JID does not exists" });
+				errors.push({index, error: "JID does not exists"});
 				continue;
 			}
 
@@ -83,12 +167,12 @@ export const sendBulk: RequestHandler = async (req, res) => {
 
 			await updatePresence(session, WAPresence.Available, jid);
 			const result = await session.sendMessage(jid, message, options);
-			results.push({ index, result });
-			emitEvent("send.message", sessionId, { jid, result });
+			results.push({index, result});
+			emitEvent("send.message", sessionId, {jid, result});
 		} catch (e) {
 			const message = "An error occured during message send";
 			logger.error(e, message);
-			errors.push({ index, error: message });
+			errors.push({index, error: message});
 			emitEvent("send.message", sessionId, undefined, "error", message + ": " + e.message);
 		}
 	}
@@ -109,7 +193,7 @@ export const download: RequestHandler = async (req, res) => {
 			message,
 			"buffer",
 			{},
-			{ logger, reuploadRequest: session.updateMediaMessage },
+			{logger, reuploadRequest: session.updateMediaMessage},
 		);
 
 		res.setHeader("Content-Type", content.mimetype!);
@@ -118,14 +202,14 @@ export const download: RequestHandler = async (req, res) => {
 	} catch (e) {
 		const message = "An error occured during message media download";
 		logger.error(e, message);
-		res.status(500).json({ error: message });
+		res.status(500).json({error: message});
 	}
 };
 
 // TODO: Added validation for message objects in the delete message and delete message only me functions.
 export const deleteMessage: RequestHandler = async (req, res) => {
 	try {
-		const { sessionId } = req.params;
+		const {sessionId} = req.params;
 		/**
 		 * @type {string} jid
 		 * @type {string} type
@@ -142,25 +226,25 @@ export const deleteMessage: RequestHandler = async (req, res) => {
 		 * }
 		 * @returns {object} result
 		 */
-		const { jid, type = "number", message, options} = req.body;
+		const {jid, type = "number", message, options} = req.body;
 		const session = WhatsappService.getSession(sessionId)!;
 
 		const exists = await WhatsappService.jidExists(session, jid, type);
-		if (!exists) return res.status(400).json({ error: "JID does not exists" });
+		if (!exists) return res.status(400).json({error: "JID does not exists"});
 
-		const result = await session.sendMessage(jid, { delete: message },options);
+		const result = await session.sendMessage(jid, {delete: message}, options);
 
 		res.status(200).json(result);
 	} catch (e) {
 		const message = "An error occured during message delete";
 		logger.error(e, message);
-		res.status(500).json({ error: message });
+		res.status(500).json({error: message});
 	}
 };
 
 export const deleteMessageForMe: RequestHandler = async (req, res) => {
 	try {
-		const { sessionId } = req.params;
+		const {sessionId} = req.params;
 		/**
 		 * @type {string} jid
 		 * @type {string} type
@@ -177,18 +261,18 @@ export const deleteMessageForMe: RequestHandler = async (req, res) => {
 		 * }
 		 * @returns {object} result
 		 */
-		const { jid, type = "number", message } = req.body;
+		const {jid, type = "number", message} = req.body;
 		const session = WhatsappService.getSession(sessionId)!;
 
 		const exists = await WhatsappService.jidExists(session, jid, type);
-		if (!exists) return res.status(400).json({ error: "JID does not exists" });
+		if (!exists) return res.status(400).json({error: "JID does not exists"});
 
-		const result = await session.chatModify({ clear: { messages: [message] } }, jid);
+		const result = await session.chatModify({clear: {messages: [message]}}, jid);
 
 		res.status(200).json(result);
 	} catch (e) {
 		const message = "An error occured during message delete";
 		logger.error(e, message);
-		res.status(500).json({ error: message });
+		res.status(500).json({error: message});
 	}
 };
