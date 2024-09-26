@@ -50,7 +50,7 @@ export default function contactHandler(sessionId: string, event: BaileysEventEmi
 	const upsert: BaileysEventHandler<"contacts.upsert"> = async (contacts) => {
 		try {
 			console.info(`Received ${contacts.length} contacts for upsert.`); // Informative message
-			console.info(contacts[0]); // Informative message
+			console.info(contacts); // Informative message
 
 			if (contacts.length === 0) {
 				return;
@@ -62,10 +62,25 @@ export default function contactHandler(sessionId: string, event: BaileysEventEmi
 					...contact,
 					sessionId,
 				}));
-			await model.createMany({
-				data: processedContacts,
-				skipDuplicates: true, // Prevent duplicate inserts
-			});
+
+			for (const contact of processedContacts) {
+				await model.upsert({
+					where: {
+						sessionId_id: {
+							sessionId: contact.sessionId,
+							id: contact.id
+						}
+					},
+					update: {
+						...contact
+					},
+					create: {
+						...contact
+					}
+				});
+
+			}
+
 			emitEvent("contacts.upsert", sessionId, { contacts: processedContacts });
 		} catch (error) {
 			logger.error("An unexpected error occurred during contacts upsert", error);
