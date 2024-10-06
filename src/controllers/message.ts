@@ -232,6 +232,89 @@ export const deleteMessage: RequestHandler = async (req, res) => {
 		const exists = await WhatsappService.jidExists(session, jid, type);
 		if (!exists) return res.status(400).json({error: "JID does not exists"});
 
+		if (type === "broadcast") {
+			if (options.type == "all") {
+				console.log("all");
+				const contacts = await prisma.contact.findMany({
+					where: {
+						id: { endsWith: "s.whatsapp.net" },
+						sessionId: sessionId,
+						name: { not: { equals: null } }, // Pastikan nama tidak null
+						// Tambahan untuk memastikan nama tidak kosong
+						OR: [
+							{
+								name: { not: { equals: "" } }, // Nama tidak kosong
+							},
+							{
+								verifiedName: { not: { equals: "" } }, // Nama terverifikasi juga tidak kosong (jika diperlukan)
+							},
+						],
+					},
+				});
+				const contactIds = contacts.map(contact => contact.id);
+
+				// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!contactIds.includes(myJid)) {
+					contactIds.push(myJid);
+				}
+
+				options.statusJidList = contactIds;
+				console.log(options);
+			}
+			if (options.type == "include") {
+				console.log("include");
+
+				const contactIds = options.statusJidList;
+
+				// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!contactIds.includes(myJid)) {
+					contactIds.push(myJid);
+				}
+
+				options.statusJidList = contactIds;
+				console.log(options);
+			}
+			if (options.type == "exclude") {
+				console.log("exclude");
+
+				const contacts = await prisma.contact.findMany({
+					where: {
+						id: { endsWith: "s.whatsapp.net" },
+						sessionId: sessionId,
+						name: { not: { equals: null } }, // Pastikan nama tidak null
+						// Tambahan untuk memastikan nama tidak kosong
+						OR: [
+							{
+								name: { not: { equals: "" } }, // Nama tidak kosong
+							},
+							{
+								verifiedName: { not: { equals: "" } }, // Nama terverifikasi juga tidak kosong (jika diperlukan)
+							},
+						],
+					},
+				});
+
+				const excludecontactIds = options.statusJidList; // JID yang akan di-exclude
+				const contactIds = contacts.map(contact => contact.id);
+
+// Hapus JID yang ada di excludecontactIds dari contactIds
+				const filteredContactIds = contactIds.filter(id => !excludecontactIds.includes(id));
+
+// Tambahkan JID dari session.authState.creds.me.id jika belum ada
+				const myJid = session.authState.creds.me.id;
+				if (!filteredContactIds.includes(myJid)) {
+					filteredContactIds.push(myJid);
+				}
+
+// Update options dengan contactIds yang sudah difilter
+				options.statusJidList = filteredContactIds;
+
+				console.log(options);
+			}
+		}
+
 		const result = await session.sendMessage(jid, {delete: message}, options);
 
 		res.status(200).json(result);
