@@ -6,12 +6,9 @@ COPY package*.json .
 
 RUN npm install --quiet
 
-RUN npx prisma migrate
-
 COPY . .
 
 EXPOSE 3000
 
-CMD [ "npm", "run", "dev" ]
-
-
+# Pindahkan migrasi ke CMD agar dijalankan saat container start
+CMD ["sh", "-c", "npx prisma migrate dev && npm run dev"]
