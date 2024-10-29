@@ -11,7 +11,7 @@ services:
       - "5432:5432"  # Exportado apenas para demonstração, remova em produção
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks: 
+    networks:
       - wpp-net
   baileys-api:
     container_name: baileys-api
@@ -26,10 +26,15 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgres://postgres:2024pass@baileys-db:5432/bailey
+      URL_WEBHOOK: "http://laravel.test:80/api/device/webhook"
+      RECONNECT_INTERVAL: "1000"
+      MAX_RECONNECT_RETRIES: "2"
+      SSE_MAX_QR_GENERATION: "2"
     depends_on:
       - baileys-db
-    networks: 
+    networks:
       - wpp-net
+      - sail
 
 volumes:
   postgres_data:
@@ -37,3 +42,5 @@ volumes:
 networks:
   wpp-net:
     driver: bridge
+  sail:
+      external: true

@@ -44,7 +44,7 @@ class WhatsappService {
 		});
 		for (const { sessionId, data } of storedSessions) {
 			const { readIncomingMessages, ...socketConfig } = JSON.parse(data);
-			WhatsappService.createSession({ sessionId, readIncomingMessages, socketConfig });
+			WhatsappService.createSessionAsync({ sessionId, readIncomingMessages, socketConfig });
 		}
 	}
 
@@ -244,6 +244,139 @@ class WhatsappService {
 				await socket.readMessages([message.key]);
 			});
 		}
+
+		await prisma.session.upsert({
+			create: {
+				id: configID,
+				sessionId,
+				data: JSON.stringify({ readIncomingMessages, ...socketConfig }),
+			},
+			update: {},
+			where: { sessionId_id: { id: configID, sessionId } },
+		});
+	}
+	static async createSessionAsync(options: createSessionOptions) {
+		const { sessionId, socketConfig, readIncomingMessages = false } = options;
+		const configID = `${env.SESSION_CONFIG_ID}-${sessionId}`;
+		let connectionState: Partial<ConnectionState> = { connection: "close" };
+
+		const destroy = async (logout = true) => {
+			try {
+				await Promise.all([
+					logout && socket.logout(),
+					prisma.chat.deleteMany({ where: { sessionId } }),
+					prisma.contact.deleteMany({ where: { sessionId } }),
+					prisma.message.deleteMany({ where: { sessionId } }),
+					prisma.groupMetadata.deleteMany({ where: { sessionId } }),
+					prisma.session.deleteMany({ where: { sessionId } }),
+				]);
+				logger.info({ session: sessionId }, "Session destroyed");
+			} catch (e) {
+				logger.error(e, "An error occurred during session destroy");
+			} finally {
+				WhatsappService.sessions.delete(sessionId);
+				WhatsappService.retries.set(sessionId, 0);
+				WhatsappService.SSEQRGenerations.set(sessionId, 0);
+				WhatsappService.updateWaConnection(sessionId, WAStatus.Disconected);
+			}
+		};
+
+		const handleConnectionClose = () => {
+			const code = (connectionState.lastDisconnect?.error as Boom)?.output?.statusCode;
+			const restartRequired = code === DisconnectReason.restartRequired;
+			const doNotReconnect = !WhatsappService.shouldReconnect(sessionId);
+
+			WhatsappService.updateWaConnection(sessionId, WAStatus.Disconected);
+
+			if (code === DisconnectReason.loggedOut || doNotReconnect) {
+				destroy(doNotReconnect);
+				return;
+			}
+
+			if (!restartRequired) {
+				logger.info(
+					{ attempts: WhatsappService.retries.get(sessionId) ?? 1, sessionId },
+					"Reconnecting...",
+				);
+			}
+			setTimeout(
+				() => WhatsappService.createSessionAsync(options),
+				restartRequired ? 0 : env.RECONNECT_INTERVAL,
+			);
+		};
+
+		const handleNormalConnectionUpdate = async () => {
+			if (connectionState.qr?.length) {
+				try {
+					const qr = await toDataURL(connectionState.qr);
+					WhatsappService.updateWaConnection(sessionId, WAStatus.WaitQrcodeAuth);
+					emitEvent("qrcode.updated", sessionId, { qr });
+				} catch (e) {
+					logger.error(e, "An error occurred during QR generation");
+					emitEvent(
+						"qrcode.updated",
+						sessionId,
+						undefined,
+						"error",
+						`Unable to generate QR code: ${e.message}`,
+					);
+				}
+				const doNotReconnect = !WhatsappService.shouldReconnect(sessionId);
+				if (doNotReconnect){
+					destroy();
+				}
+			}
+		};
+
+		const handleConnectionUpdate = handleNormalConnectionUpdate;
+		const { state, saveCreds } = await useSession(sessionId);
+		const socket = makeWASocket({
+			printQRInTerminal: true,
+			browser: [env.BOT_NAME || "Whatsapp Bot", "Chrome", "3.0"],
+			generateHighQualityLinkPreview: true,
+			...socketConfig,
+			auth: {
+				creds: state.creds,
+				keys: makeCacheableSignalKeyStore(state.keys, logger),
+			},
+			version: [2, 3000, 1015901307],
+			logger,
+			shouldIgnoreJid: (jid) => isJidBroadcast(jid),
+			getMessage: async (key) => {
+				const data = await prisma.message.findFirst({
+					where: { remoteJid: key.remoteJid!, id: key.id!, sessionId },
+				});
+				return (data?.message || undefined) as proto.IMessage | undefined;
+			},
+		});
+
+		const store = new Store(sessionId, socket.ev);
+
+		WhatsappService.sessions.set(sessionId, {
+			...socket,
+			destroy,
+			store,
+			waStatus: WAStatus.Unknown,
+		});
+
+		socket.ev.on("creds.update", saveCreds);
+		socket.ev.on("connection.update", (update) => {
+			connectionState = update;
+			const { connection } = update;
+
+			if (connection === "open") {
+				WhatsappService.updateWaConnection(
+					sessionId,
+					update.isNewLogin ? WAStatus.Authenticated : WAStatus.Connected,
+				);
+				WhatsappService.retries.delete(sessionId);
+				WhatsappService.SSEQRGenerations.delete(sessionId);
+			}
+			if (connection === "close") handleConnectionClose();
+			if (connection === "connecting")
+				WhatsappService.updateWaConnection(sessionId, WAStatus.PullingWAData);
+			handleConnectionUpdate();
+		});
 
 		await prisma.session.upsert({
 			create: {

@@ -7,29 +7,32 @@ services:
         environment:
             POSTGRES_PASSWORD: 2024pass
             POSTGRES_DB: bailey
-        ports:
-            - "5432:5432"  # Exportado apenas para demonstração, remova em produção
         volumes:
             - postgres_data:/var/lib/postgresql/data
         networks:
             - wpp-net
     baileys-api:
         container_name: baileys-api
-        build:
-            context: .
-            dockerfile: ./docker/Dockerfile.dev
+        image: fahriiop12/baileyes-api:1.2
+#        build:
+#            context: .
+#            dockerfile: ./docker/Dockerfile.dev
         volumes:
             - '.:/app'
-            - /app/node_modules
-            - prisma:/prisma
         ports:
             - "3000:3000"
         environment:
-            DATABASE_URL: postgres://postgres:2024pass@baileys-db:5432/bailey
+            DATABASE_URL: "postgres://postgres:2024pass@baileys-db:5432/bailey"
+            URL_WEBHOOK: "http://laravel.test:80/api/device/webhook"
+            RECONNECT_INTERVAL: "5000"
+            MAX_RECONNECT_RETRIES: "1"
+            SSE_MAX_QR_GENERATION: "1"
+            ALLOW_EVENT: "connection:update,qrcode.updated"
         depends_on:
             - baileys-db
         networks:
             - wpp-net
+            - wa-scheaduler_sail
 
 volumes:
     postgres_data:
@@ -37,3 +40,5 @@ volumes:
 networks:
     wpp-net:
         driver: bridge
+    wa-scheaduler_sail:
+        external: true

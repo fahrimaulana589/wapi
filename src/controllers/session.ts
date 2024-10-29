@@ -18,8 +18,17 @@ export const add: RequestHandler = async (req, res) => {
 
 	if (WhatsappService.sessionExists(sessionId))
 		return res.status(400).json({ error: "Session already exists" });
-	WhatsappService.createSession({ sessionId, res, readIncomingMessages, socketConfig });
+
+	// Menjalankan createSession di latar belakang
+	setImmediate(() => {
+		WhatsappService.createSessionAsync({ sessionId, readIncomingMessages, socketConfig });
+	});
+
+	// Mengirimkan respons segera tanpa menunggu createSession selesai
+	res.status(200).json("ok");
 };
+
+
 
 export const addSSE: RequestHandler = async (req, res) => {
 	const { sessionId } = req.params;
