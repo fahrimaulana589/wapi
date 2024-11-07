@@ -13,10 +13,10 @@ services:
             - wpp-net
     baileys-api:
         container_name: baileys-api
-        image: fahriiop12/baileyes-api:1.2
-#        build:
-#            context: .
-#            dockerfile: ./docker/Dockerfile.dev
+#        image: fahriiop12/baileyes-api:1.2
+        build:
+            context: .
+            dockerfile: ./docker/Dockerfile.dev
         volumes:
             - '.:/app'
         ports:

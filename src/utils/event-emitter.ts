@@ -2,6 +2,7 @@ import type { EventsType } from "@/types/websocket";
 import type { SocketServer } from "../server/websocket-server";
 import env from "@/config/env";
 import axios from "axios";
+import * as console from "console";
 
 let socketServer: SocketServer | null = null;
 export function initializeSocketEmitter(server: SocketServer) {
@@ -30,6 +31,7 @@ export function emitEvent(
 
 // Cek apakah ENABLE_WEBHOOK diaktifkan dan event ada di ALLOW_EVENT atau semua diizinkan
 	if (process.env.ENABLE_WEBHOOK && isEventAllowed(event)) {
+		console.log("event aktif");
 		sendWebhook(event, sessionId, data, status, message);
 	} else {
 		console.log(`Event ${event} tidak diizinkan atau webhook tidak diaktifkan.`);

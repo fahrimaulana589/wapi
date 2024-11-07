@@ -13,6 +13,19 @@ export const status: RequestHandler = (req, res) => {
 	res.status(200).json({ status: WhatsappService.getSessionStatus(session) });
 };
 
+export const qr: RequestHandler = (req, res) => {
+	const qrBase64 = WhatsappService.getQr(req.params.sessionId);
+	const base64Data = qrBase64.replace(/^data:image\/png;base64,/, "");
+	const imgBuffer = Buffer.from(base64Data, "base64");
+
+	res.writeHead(200, {
+		"Content-Type": "image/png",
+		"Content-Length": imgBuffer.length
+	});
+	res.end(imgBuffer);
+};
+
+
 export const add: RequestHandler = async (req, res) => {
 	const { sessionId, readIncomingMessages, ...socketConfig } = req.body;
 

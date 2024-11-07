@@ -30,6 +30,7 @@ type createSessionOptions = {
 
 class WhatsappService {
 	private static sessions = new Map<string, Session>();
+	private static qrs = new Map<string, string>();
 	private static retries = new Map<string, number>();
 	private static SSEQRGenerations = new Map<string, number>();
 
@@ -235,16 +236,6 @@ class WhatsappService {
 			handleConnectionUpdate();
 		});
 
-		if (readIncomingMessages) {
-			socket.ev.on("messages.upsert", async (m) => {
-				const message = m.messages[0];
-				if (message.key.fromMe || m.type !== "notify") return;
-
-				await delay(1000);
-				await socket.readMessages([message.key]);
-			});
-		}
-
 		await prisma.session.upsert({
 			create: {
 				id: configID,
@@ -277,6 +268,7 @@ class WhatsappService {
 				WhatsappService.sessions.delete(sessionId);
 				WhatsappService.retries.set(sessionId, 0);
 				WhatsappService.SSEQRGenerations.set(sessionId, 0);
+				WhatsappService.qrs.delete(sessionId);
 				WhatsappService.updateWaConnection(sessionId, WAStatus.Disconected);
 			}
 		};
@@ -310,7 +302,8 @@ class WhatsappService {
 				try {
 					const qr = await toDataURL(connectionState.qr);
 					WhatsappService.updateWaConnection(sessionId, WAStatus.WaitQrcodeAuth);
-					emitEvent("qrcode.updated", sessionId, { qr });
+					WhatsappService.qrs.set(sessionId, qr);
+					emitEvent("qrcode.updated", sessionId);
 				} catch (e) {
 					logger.error(e, "An error occurred during QR generation");
 					emitEvent(
@@ -371,6 +364,7 @@ class WhatsappService {
 				);
 				WhatsappService.retries.delete(sessionId);
 				WhatsappService.SSEQRGenerations.delete(sessionId);
+				WhatsappService.qrs.set(sessionId,"");
 			}
 			if (connection === "close") handleConnectionClose();
 			if (connection === "connecting")
@@ -405,6 +399,10 @@ class WhatsappService {
 
 	static getSession(sessionId: string) {
 		return WhatsappService.sessions.get(sessionId);
+	}
+
+	static getQr(sessionId: string) {
+		return WhatsappService.qrs.get(sessionId);
 	}
 
 	static async deleteSession(sessionId: string) {
