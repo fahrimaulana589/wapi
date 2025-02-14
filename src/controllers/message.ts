@@ -38,7 +38,7 @@ export const list: RequestHandler = async (req, res) => {
 
 export const send: RequestHandler = async (req, res) => {
 	try {
-		const {jid, type = "number", message, options} = req.body;
+		const {jid, type = "number", message, options,story_id} = req.body;
 		const sessionId = req.params.sessionId;
 		const session = WhatsappService.getSession(sessionId)!;
 
@@ -118,7 +118,7 @@ export const send: RequestHandler = async (req, res) => {
 
 				await updatePresence(session, WAPresence.Available, validJid);
 				const result = await session.sendMessage(validJid, message, options);
-				emitEvent("send.message", sessionId, {jid: validJid, result,option_send});
+				emitEvent("send.message", sessionId, {jid: validJid, result,option_send,story_id});
 				console.log(option_send);
 			} catch (error) {
 				const message = "An error occurred during message send";

@@ -1,19 +1,29 @@
+# Gunakan Debian Slim sebagai base image
 FROM debian:11-slim
-RUN apt-get update && apt-get install -y wget gnupg g++ apt-utils curl git && apt-get clean
 
-######################
+# Tambahkan Node.js repository dan install Node.js terbaru (minimal versi 16)
+RUN apt-get update && apt-get install -y wget gnupg curl git && apt-get clean && \
+    curl -fsSL https://deb.nodesource.com/setup_18.x | bash - && \
+    apt-get install -y nodejs && \
+    apt-get clean
 
-RUN apt-get update && apt-get install -y npm && apt-get clean
+# Install npm secara global untuk kompatibilitas tambahan
+RUN npm install -g npm
 
+# Buat folder kerja
 WORKDIR /app
 
-COPY package*.json .
+# Copy file package.json dan package-lock.json
+COPY package*.json ./
 
+# Install semua dependencies dengan npm
 RUN npm install --quiet
 
+# Copy semua file proyek ke dalam container
 COPY . .
 
+# Expose port yang akan digunakan aplikasi (ganti sesuai kebutuhan)
 EXPOSE 3000
 
-# Pindahkan migrasi ke CMD agar dijalankan saat container start
+# Jalankan migrasi Prisma dan kemudian aplikasi
 CMD ["sh", "-c", "npx prisma migrate dev && npm run dev"]

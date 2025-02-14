@@ -4,35 +4,38 @@ services:
     baileys-db:
         image: postgres
         container_name: baileys-db
+        ports:
+            - 5431:5432
         environment:
             POSTGRES_PASSWORD: 2024pass
             POSTGRES_DB: bailey
+        restart: always
         volumes:
             - postgres_data:/var/lib/postgresql/data
         networks:
             - wpp-net
-    baileys-api:
-        container_name: baileys-api
-#        image: fahriiop12/baileyes-api:1.2
-        build:
-            context: .
-            dockerfile: ./docker/Dockerfile.dev
-        volumes:
-            - '.:/app'
-        ports:
-            - "3000:3000"
-        environment:
-            DATABASE_URL: "postgres://postgres:2024pass@baileys-db:5432/bailey"
-            URL_WEBHOOK: "http://laravel.test:80/api/device/webhook"
-            RECONNECT_INTERVAL: "5000"
-            MAX_RECONNECT_RETRIES: "1"
-            SSE_MAX_QR_GENERATION: "1"
-            ALLOW_EVENT: "connection:update,qrcode.updated"
-        depends_on:
-            - baileys-db
-        networks:
-            - wpp-net
-            - wa-scheaduler_sail
+#    baileys-api:
+#        container_name: baileys-api
+##        image: fahriiop12/baileyes-api:1.2
+#        build:
+#            context: .
+#            dockerfile: ./docker/Dockerfile.dev
+#        volumes:
+#            - '.:/app'
+#        ports:
+#            - "3000:3000"
+#        environment:
+#            DATABASE_URL: "postgres://postgres:2024pass@baileys-db:5432/bailey"
+#            URL_WEBHOOK: "http://wa-scheaduler-laravel.test-1:80/api/device/webhook"
+#            RECONNECT_INTERVAL: "5000"
+#            MAX_RECONNECT_RETRIES: "1"
+#            SSE_MAX_QR_GENERATION: "1"
+#            ALLOW_EVENT: "connection:update,qrcode.updated"
+#        depends_on:
+#            - baileys-db
+#        networks:
+#            - wpp-net
+#            - wa-scheaduler_sail
 
 volumes:
     postgres_data:
