@@ -189,15 +189,12 @@ class WhatsappService {
 			: handleNormalConnectionUpdate;
 		const { state, saveCreds } = await useSession(sessionId);
 		const socket = makeWASocket({
-			printQRInTerminal: true,
-			browser: [env.BOT_NAME || "Whatsapp Bot", "Chrome", "3.0"],
 			generateHighQualityLinkPreview: true,
 			...socketConfig,
 			auth: {
 				creds: state.creds,
 				keys: makeCacheableSignalKeyStore(state.keys, logger),
 			},
-			version: [2, 3000, 1015901307],
 			logger,
 			shouldIgnoreJid: (jid) => isJidBroadcast(jid),
 			getMessage: async (key) => {
@@ -253,14 +250,21 @@ class WhatsappService {
 
 		const destroy = async (logout = true) => {
 			try {
-				await Promise.all([
-					logout && socket.logout(),
+				const tasks = [
 					prisma.chat.deleteMany({ where: { sessionId } }),
 					prisma.contact.deleteMany({ where: { sessionId } }),
 					prisma.message.deleteMany({ where: { sessionId } }),
 					prisma.groupMetadata.deleteMany({ where: { sessionId } }),
 					prisma.session.deleteMany({ where: { sessionId } }),
-				]);
+				];
+
+				if (logout && socket?.logout) {
+					logger.info({ session: sessionId }, "Logging out WhatsApp session");
+					await Promise.all([socket.logout(), ...tasks]);
+				} else {
+					await Promise.all(tasks);
+				}
+
 				logger.info({ session: sessionId }, "Session destroyed");
 			} catch (e) {
 				logger.error(e, "An error occurred during session destroy");
@@ -270,7 +274,7 @@ class WhatsappService {
 				WhatsappService.SSEQRGenerations.set(sessionId, 0);
 				WhatsappService.qrs.delete(sessionId);
 				WhatsappService.updateWaConnection(sessionId, WAStatus.Disconected);
-			}
+		}
 		};
 
 		const handleConnectionClose = () => {
@@ -324,15 +328,12 @@ class WhatsappService {
 		const handleConnectionUpdate = handleNormalConnectionUpdate;
 		const { state, saveCreds } = await useSession(sessionId);
 		const socket = makeWASocket({
-			printQRInTerminal: true,
-			browser: [env.BOT_NAME || "Whatsapp Bot", "Chrome", "3.0"],
 			generateHighQualityLinkPreview: true,
 			...socketConfig,
 			auth: {
 				creds: state.creds,
 				keys: makeCacheableSignalKeyStore(state.keys, logger),
 			},
-			version: [2, 3000, 1015901307],
 			logger,
 			shouldIgnoreJid: (jid) => isJidBroadcast(jid),
 			getMessage: async (key) => {
